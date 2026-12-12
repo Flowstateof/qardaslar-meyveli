@@ -1,0 +1,9 @@
+[Unit]
+Description=Hetzner odenis xatirlatmasi, her gun 10:00 Baki
+
+[Timer]
+OnCalendar=*-*-* 10:00:00 Asia/Baku
+Persistent=true
+
+[Install]
+WantedBy=timers.target

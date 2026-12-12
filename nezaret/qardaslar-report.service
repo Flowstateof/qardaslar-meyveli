@@ -1,0 +1,9 @@
+[Unit]
+Description=Qardaslar nezaret hesabati (Telegram, yalniz Zamin)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/qardaslar/tg_report.py periodic
+TimeoutStartSec=120

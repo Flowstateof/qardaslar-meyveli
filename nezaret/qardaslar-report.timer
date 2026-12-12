@@ -1,0 +1,9 @@
+[Unit]
+Description=Qardaslar nezaret hesabati, 30 deqiqeden bir
+
+[Timer]
+OnCalendar=*:00,30:30
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

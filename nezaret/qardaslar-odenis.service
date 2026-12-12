@@ -1,0 +1,11 @@
+[Unit]
+Description=Hetzner odenis xatirlatmasi (Telegram, yalniz Zamin)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/qardaslar/tg_report.py remind
+TimeoutStartSec=60
+Restart=on-failure
+RestartSec=600
