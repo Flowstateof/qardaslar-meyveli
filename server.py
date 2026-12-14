@@ -643,23 +643,24 @@ def report_pdf(kind, v):
     return make_pdf(R), f"Qardaslar_{base}_{v}.pdf", R["title"], R["per"]
 
 def report_send():
-    """Hər gecə günlük hesabatı, ayın son günü isə aylıq hesabatı da Telegram-dakı hamıya PDF kimi göndərir."""
-    d = now().strftime("%Y-%m-%d")
+    """Hər gecə saat 00:0x-da bir əvvəlki günün hesabatını, ayın son günündən sonrakı gecə isə aylıq hesabatı da Telegram-dakı hamıya PDF kimi göndərir."""
+    y = now() - datetime.timedelta(days=1)
+    d = y.strftime("%Y-%m-%d")
     with db() as c: rep_day, rep_month = sget(c, "rep_day"), sget(c, "rep_month")
     if rep_day != d:
         try:
             data, fname, title, per = report_pdf("gun", d)
             if tg_send_doc(data, fname, f"📄 {title} — {per}", "application/pdf"): sset(rep_day=d)
         except Exception as e: print("günlük hesabat xətası:", e)
-    ym = now().strftime("%Y-%m")
-    last_day = calendar.monthrange(now().year, now().month)[1]
-    if now().day == last_day and rep_month != ym:
+    ym = y.strftime("%Y-%m")
+    last_day = calendar.monthrange(y.year, y.month)[1]
+    if y.day == last_day and rep_month != ym:
         try:
             data, fname, title, per = report_pdf("ay", ym)
             if tg_send_doc(data, fname, f"📄 {title} — {per}", "application/pdf"): sset(rep_month=ym)
         except Exception as e: print("aylıq hesabat xətası:", e)
     with db() as c: rep_half = sget(c, "rep_half")
-    if now().day == 15 and rep_half != ym:
+    if y.day == 15 and rep_half != ym:
         try:
             data, fname, title, per = report_pdf("yarim", ym)
             if tg_send_doc(data, fname, f"📄 {title} — {per}", "application/pdf"): sset(rep_half=ym)
@@ -668,11 +669,11 @@ def report_send():
 def backup_loop():
     while True:
         try:
-            if now().hour >= 23:
+            if now().hour == 0:
                 with db() as c: last = sget(c, "tg_last")
                 f = os.path.join(DATA, "backups", "qm_" + now().strftime("%Y%m%d") + ".db")
-                f = backup(os.path.exists(f) and datetime.datetime.fromtimestamp(os.path.getmtime(f), TZ).hour < 23)   # gündüz alınan nüsxə axşam təzələnir
-                if not (last[:10] == now().strftime("%d.%m.%Y") and last[11:13] == "23"): tg(f)   # alınmasa 10 dəqiqədən bir təkrar
+                f = backup(os.path.exists(f) and datetime.datetime.fromtimestamp(os.path.getmtime(f), TZ).hour != 0)   # gündüz alınan nüsxə gecəyarı təzələnir
+                if not (last[:10] == now().strftime("%d.%m.%Y") and last[11:13] == "00"): tg(f)   # alınmasa 10 dəqiqədən bir təkrar
                 report_send()
         except Exception as e: print("nüsxə xətası:", e)
         time.sleep(600)
