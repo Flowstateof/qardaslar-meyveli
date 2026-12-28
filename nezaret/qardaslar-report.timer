@@ -1,8 +1,8 @@
 [Unit]
-Description=Qardaslar nezaret hesabati, 30 deqiqeden bir
+Description=Qardaslar nezaret hesabati, saatda bir
 
 [Timer]
-OnCalendar=*:00,30:30
+OnCalendar=*:00:30
 AccuracySec=5s
 
 [Install]
