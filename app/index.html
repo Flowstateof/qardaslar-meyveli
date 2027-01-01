@@ -152,6 +152,19 @@ async function write(path,body){
 async function flush(){if(!Q.length||!TOK)return;const q=[...Q];for(const [p,b,tk] of q){try{try{await api(p,b,null,tk)}catch(e){if(e.message!=="açar")throw e;await api(p,b)}Q.shift();LS.set("qm_q",JSON.stringify(Q))}catch(e){return}}toast("Gözləyən yazılar göndərildi ✓");load()}
 setInterval(()=>{flush();const k=$("#clk");if(k)k.textContent=clock();const h=$("#shp");if(h)h.outerHTML=shop();if(TOK&&!document.hidden&&!S.bulk)load(true)},20000);addEventListener("online",flush);
 
+// ---------- texniki işlər yazısı ----------
+async function maint(){
+  let on=LS.get("qm_maint")==="1";
+  try{const r=await fetch("/api/status",{cache:"no-store"});if(r.ok){on=!!(await r.json()).maint;LS.set("qm_maint",on?"1":"0")}}catch(e){}
+  let m=document.getElementById("maint");
+  if(!on){if(m)m.remove();return}
+  if(m)return;
+  m=document.createElement("div");m.id="maint";m.setAttribute("role","status");
+  m.style.cssText="position:sticky;top:0;z-index:999;background:#1E3A5F;color:#EFE8D8;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;text-align:center;font-size:13.5px;line-height:1.5;border-bottom:3px solid #D6B05C";
+  m.innerHTML="<b>🛠 Texniki gücləndirmə işləri gedir.</b><br>Baş admin (Flowstate) tərəfindən proqramda təhlükəsizlik və sabitlik təkmilləşdirilir. Qısa fasilə ola bilər.";
+  document.body.prepend(m)}
+setTimeout(maint,0);setInterval(maint,20000);
+
 // ---------- ikonlar ----------
 const IC={
  wa:'<svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.5 2 2 6.5 2 12c0 1.8.5 3.5 1.3 5L2 22l5.2-1.3c1.4.7 3 1.1 4.8 1.1 5.5 0 10-4.5 10-10S17.5 2 12 2zm0 18c-1.5 0-3-.4-4.2-1.1l-.3-.2-3.1.8.8-3-.2-.3C4.4 15 4 13.5 4 12c0-4.4 3.6-8 8-8s8 3.6 8 8-3.6 8-8 8zm4.4-6c-.2-.1-1.4-.7-1.6-.8-.2-.1-.4-.1-.5.1-.2.2-.6.8-.8 1-.1.2-.3.2-.5.1-.7-.3-1.4-.7-2-1.3-.5-.5-1-1.1-1.4-1.8-.1-.2 0-.4.1-.5l.4-.4.2-.4c.1-.1 0-.3 0-.4-.1-.1-.5-1.3-.7-1.7-.1-.4-.3-.3-.5-.3h-.4c-.2 0-.5.1-.7.3-.2.2-1 1-1 2.4s1 2.8 1.1 3c.1.2 2 3 4.8 4.3.7.3 1.2.5 1.6.6.7.2 1.3.2 1.8.1.5-.1 1.4-.6 1.6-1.1.2-.5.2-1 .1-1.1 0-.1-.2-.2-.4-.3z"/></svg>',
@@ -226,7 +239,7 @@ async function loginView(){
    ${!u?`<div class="lbody"><p>Kim işləyir?</p><div class="llist">${LG.users.map(x=>`<button data-u="${x.id}">${av(x)}<b>${esc(x.name)}</b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button>`).join("")||`<p class="mut">İnternet yoxdur, bir azdan yenə açın</p>`}</div></div>`
    :`<div class="lbody"><div class="lwho">${av(u)}<b>${esc(u.name)}</b><button data-ub>Dəyiş</button></div><div class="dots">${"<i></i>".repeat(4)}</div>
    <div class="pin">${[1,2,3,4,5,6,7,8,9,"*",0,"⌫"].map(k=>k==="*"?`<button type="button" aria-hidden="true" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/></svg></button>`:`<button data-k="${k}">${k}</button>`).join("")}</div></div>`}</div>`;
-  a.querySelectorAll("[data-u]").forEach(b=>b.onclick=()=>{LG.uid=+b.dataset.u;LG.pin="";loginView()});
+  a.querySelectorAll("[data-u]").forEach(b=>b.onclick=()=>{LG.uid=+b.dataset.u;LG.list=true;LG.pin="";loginView()});
   const ub=a.querySelector("[data-ub]");if(ub)ub.onclick=()=>{LG.uid=null;LG.pin="";loginView()};
   const dots=a.querySelector(".dots"),paint=()=>dots&&[...dots.children].forEach((d,n)=>d.classList.toggle("f",LG.pin.length>n));paint();
   a.querySelectorAll("[data-k]").forEach(b=>b.onclick=async()=>{const k=b.dataset.k;if(LG.pin.length===4)return;LG.pin=k==="⌫"?LG.pin.slice(0,-1):LG.pin+k;paint();
@@ -258,7 +271,7 @@ function lock(){
   if(!TOK)return;LS.set("qm_ltok",TOK);LS.del("qm_tok");TOK=null;
   if(REC){REC.drop=true;REC.stop()}document.querySelectorAll(".sheet").forEach(x=>x.querySelector("[data-n]")?.click());document.querySelectorAll(".sheet").forEach(x=>x.remove());
   let u=+LS.get("qm_uid")||0;if(!u)try{u=JSON.parse(LS.get("qm_cache")).me.id;LS.set("qm_uid",String(u))}catch(e){}
-  LG.uid=u||null;LG.pin="";S.edit=false;loginView()}
+  LG.uid=u||null;LG.list=false;LG.pin="";S.edit=false;loginView()}
 ["pointerdown","keydown"].forEach(t=>addEventListener(t,()=>ACTV=Date.now(),{capture:true,passive:true}));
 function seen(){if(TOK&&gone())lock();else ACTV=Date.now();LS.del("qm_away")}
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)return seen();LS.set("qm_away",String(Date.now()))});
@@ -333,7 +346,7 @@ function nisye(){
   if(S.f==="old")L=L.filter(c=>c.b>0&&daysAgo(lastPay(c.id)||c.created?.slice(0,10))>30);if(S.f==="lim")L=L.filter(c=>c.lim>0&&c.b>c.lim);
   L.sort((a,b)=>b.b-a.b||a.name.localeCompare(b.name));
   const cs=D.cats.map(c=>({...c,s:D.customers.filter(x=>x.active&&x.cat===c.id).reduce((s,x)=>s+Math.max(0,bal(x.id)),0)}));
-  return `<div class="chips"><button class="chip ${!S.cat?"on":""}" data-cat="0">Hamısı</button>${cs.map(c=>`<button class="chip ${S.cat===c.id?"on":""}" data-cat="${c.id}">${c.icon} ${esc(c.name)}</button>`).join("")}${D.me.admin?`<button class="chip" data-act="newcat">＋ Kateqoriya</button>`:""}</div>
+  return `<div class="chips"><button class="chip ${!S.cat?"on":""}" data-cat="0">Hamısı</button>${cs.map(c=>`<button class="chip ${S.cat===c.id?"on":""}" data-cat="${c.id}">${esc(c.icon)} ${esc(c.name)}</button>`).join("")}${D.me.admin?`<button class="chip" data-act="newcat">＋ Kateqoriya</button>`:""}</div>
   <input id="q" type="search" placeholder="🔍 Ad, ləqəb və ya telefonun son rəqəmləri" value="${esc(S.q)}">
   <div class="flt">${[["old","⏰","30+ gün",counts.old],["lim","🚫","Limit",counts.lim],["tel","📵","Telsiz",counts.tel],["chk","⚠️","Yoxla",counts.chk]].map(([k,i,n,c])=>`<button class="${S.f===k?"on":c?k==="tel"?"wt":"warn":""}" data-f="${k}"><span>${i} <b>${c}</b></span>${n}</button>`).join("")}</div>
   <div class="two"><button class="btn sm" data-act="new">＋ Yeni müştəri</button><button class="btn sm bld" data-act="bulk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10v4a1 1 0 0 0 1 1h3l10 5V4L7 9H4a1 1 0 0 0-1 1z"/><path d="M8 15l1 5h3M20.5 9.5a4 4 0 0 1 0 5"/></svg>Bildiriş göndər</button></div>
@@ -753,6 +766,34 @@ function zeroDebt(id=S.sel){const c=D.customers.find(x=>x.id===id),b=c?bal(c.id)
 document.addEventListener("contextmenu",e=>{if(!/^(INPUT|TEXTAREA)$/.test(e.target.tagName))e.preventDefault()});
 // boş yerə vuranda pəncərə bağlansın
 document.addEventListener("click",e=>{const t=e.target;if(t.classList&&t.classList.contains("sheet")&&t.isConnected){const n=t.querySelector("[data-n]");n?n.click():t.remove()}});
+
+// ---------- telefonun "geri" düyməsi: üstdəki pəncərə bağlanır, sonra əvvəlki ekran, yalnız "Bu gün"də proqramdan çıxılır ----------
+// açıq olanlar aşağıdan yuxarı sayılır, hər birinə brauzer tarixçəsində bir addım düşür; öz düyməsi ilə bağlananda addım geri alınır
+function layers(){
+  const L=[],add=(on,f)=>{if(on)L.push(f)},set=o=>()=>{Object.assign(S,o);render()};
+  if(!TOK)add(LG.uid&&LG.list,()=>{LG.uid=null;LG.pin="";loginView()});
+  else if(D){
+    add(S.tab!=="bugun",()=>{set({tab:"bugun",sel:null,bulk:null,vk:null,q:""})();scrollTo(0,0)});
+    add(S.tab==="nisye"&&S.sel,set({sel:null}));add(S.tab==="hesabat"&&S.vk!=null,set({vk:null}));
+    add(S.bulk,set({bulk:null}));add(S.notif,set({notif:false}));add(S.aud,set({aud:false}));add(S.set,set({set:false}));
+    add(REC,()=>{if(REC){REC.drop=true;REC.stop()}})}
+  document.querySelectorAll(".sheet").forEach(x=>L.push(()=>{const n=x.querySelector("[data-n]");n?n.click():x.remove()}));
+  return L}
+const stepOf=s=>+(s&&s.layer)||0;
+let DEP=stepOf(history.state),MOV=0,PLN=0;   // MOV: tarixçəni özümüz geri çəkirik, bu "geri" adamın deyil
+function sync(){
+  if(MOV)return;const n=layers().length;
+  while(DEP<n)history.pushState({layer:++DEP},"");
+  if(DEP===n)return;
+  MOV=setTimeout(()=>MOV=0,1000);history.go(n-DEP)}
+const plan=()=>{clearTimeout(PLN);PLN=setTimeout(sync)};   // biri bağlanıb o biri açılanda ikisi bir yerdə sayılsın
+history.scrollRestoration="manual";
+addEventListener("popstate",e=>{
+  DEP=stepOf(e.state);
+  if(MOV){clearTimeout(MOV);MOV=0;return sync()}
+  const L=layers();for(let i=L.length-1;i>=DEP;i--)L[i]();
+  plan()});
+new MutationObserver(plan).observe(document.body,{childList:true,subtree:true});plan();
 
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 watchScreen(false);

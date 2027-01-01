@@ -2,7 +2,7 @@
 Məlumat: data/qm.db (SQLite). Heç nə silinmir: səhv yazı "ləğv" olunur, kim/nə vaxt saxlanır.
 Hər gün avtomatik nüsxə: data/backups/qm_YYYYMMDD.db (+ QM_TG_TOKEN/QM_TG_CHAT varsa Telegram-a).
 İşə sal:  python server.py   →  http://localhost:8790"""
-import re, os, sys, json, time, sqlite3, contextlib, secrets, hashlib, threading, tempfile, subprocess, html, datetime, calendar, urllib.request, uuid
+import re, os, sys, math, json, time, sqlite3, contextlib, secrets, hashlib, threading, tempfile, subprocess, html, datetime, calendar, urllib.request, uuid
 if sys.stdout: sys.stdout.reconfigure(encoding="utf-8")
 from fastapi import FastAPI, Request, UploadFile, File, HTTPException, Body
 from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
@@ -15,6 +15,14 @@ DB = os.path.join(DATA, "qm.db"); PORT = int(os.environ.get("QM_PORT", "8790"))
 SHOP = "Qardaşlar Meyvəli"; SHOP_TEL = os.environ.get("QM_SHOP_TEL", "")
 TZ = datetime.timezone(datetime.timedelta(hours=4))  # Bakı
 lock = threading.Lock()
+MAINT = os.environ.get("QM_MAINT", "/run/qardaslar-texniki")   # bu fayl varsa, tətbiqdə "texniki işlər" yazısı görünür
+IPFAIL = {}   # ünvan -> səhv PIN cəhdlərinin vaxtları
+
+def num(x, big=1e7):
+    try: v = float(x)
+    except (TypeError, ValueError): raise HTTPException(400, "rəqəm düzgün deyil")
+    if not math.isfinite(v) or abs(v) > big: raise HTTPException(400, "rəqəm düzgün deyil")
+    return v
 
 def now(): return datetime.datetime.now(TZ)
 def today(): return now().strftime("%Y-%m-%d")
@@ -79,6 +87,16 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 from fastapi.middleware.gzip import GZipMiddleware
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
+@app.middleware("http")
+async def headers(req: Request, nxt):
+    r = await nxt(req)
+    r.headers["X-Content-Type-Options"] = "nosniff"; r.headers["X-Frame-Options"] = "DENY"
+    r.headers["Referrer-Policy"] = "no-referrer"; r.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return r
+
+@app.get("/api/status")
+def status(): return {"maint": os.path.exists(MAINT)}
+
 # ---------- giriş ----------
 @app.get("/api/users")
 def users():
@@ -98,6 +116,9 @@ async def setup(req: Request):
 @app.post("/api/login")
 async def login(req: Request):
     b = await req.json()
+    ip = req.client.host if req.client else "?"
+    t = time.time(); bad = [x for x in IPFAIL.get(ip, []) if t - x < 900]
+    if len(bad) >= 20: raise HTTPException(429, "çox səhv cəhd — 15 dəqiqə gözləyin")
     with lock, db() as c:
         u = c.execute("SELECT * FROM users WHERE id=? AND active=1", (b.get("uid"),)).fetchone()
         if not u: raise HTTPException(400, "istifadəçi yoxdur")
@@ -105,6 +126,8 @@ async def login(req: Request):
         if h(str(b.get("pin", "")), u["salt"]) != u["pin"]:
             f = u["fails"] + 1
             c.execute("UPDATE users SET fails=?, lock_until=? WHERE id=?", (0 if f >= 5 else f, time.time() + 300 if f >= 5 else 0, u["id"]))
+            if len(IPFAIL) > 5000: IPFAIL.clear()
+            IPFAIL[ip] = bad + [t]
             c.commit()   # aşağıdakı raise yazını geri qaytarmasın, yoxsa bloklama işləmir
             raise HTTPException(401, "PIN səhvdir")
         if b.get("old"): c.execute("DELETE FROM sessions WHERE token=?", (str(b["old"]),))
@@ -151,7 +174,13 @@ async def seen(req: Request):
 async def customer(req: Request):
     u = user_of(req); b = await req.json()
     f = {k: b.get(k) for k in ("name", "nick", "tel", "cat", "lim", "note", "wa", "sex", "tel2", "wa2") if k in b}
-    if "name" in f: f["name"] = (f["name"] or "").strip()
+    for k in ("name", "nick", "tel", "note", "tel2"):
+        if k in f: f[k] = str(f[k] or "").strip()[:500]
+    if "lim" in f: f["lim"] = num(f["lim"] or 0)
+    for k in ("cat", "wa", "wa2"):
+        if k in f and f[k] is not None: f[k] = int(num(f[k]))
+    if "sex" in f: f["sex"] = f["sex"] if f["sex"] in ("k", "q") else ""
+    if b.get("first"): b["first"] = num(b["first"])
     with lock, db() as c:
         if b.get("id"):
             if not f: return {"ok": True}
@@ -192,7 +221,8 @@ def newlink(cid: int, req: Request):
 @app.post("/api/entry")
 async def entry(req: Request):
     u = user_of(req); b = await req.json(); cu = b.get("cuid") or str(uuid.uuid4())
-    src = b.get("src", "app"); note = b.get("note", "")
+    src = str(b.get("src") or "app")[:20]; note = str(b.get("note") or "")[:500]
+    b["amount"] = num(b.get("amount")); b["cid"] = int(num(b.get("cid"), 1e12)); b["expr"] = str(b.get("expr") or "")[:200]; cu = str(cu)[:64]
     if src == "duzelis" and not note.strip(): raise HTTPException(400, "düzəlişin səbəbi yazılmalıdır")
     with lock, db() as c:
         if c.execute("SELECT 1 FROM entries WHERE cuid=?", (cu,)).fetchone(): return {"ok": True, "dup": True}
@@ -223,7 +253,8 @@ async def markdefter(req: Request):
 
 @app.post("/api/cash")
 async def cash(req: Request):
-    u = user_of(req); b = await req.json(); cu = b.get("cuid") or str(uuid.uuid4())
+    u = user_of(req); b = await req.json(); cu = str(b.get("cuid") or uuid.uuid4())[:64]
+    b["amount"] = num(b.get("amount")); b["note"] = str(b.get("note") or "")[:500]
     with lock, db() as c:
         if c.execute("SELECT 1 FROM cash WHERE cuid=?", (cu,)).fetchone(): return {"ok": True, "dup": True}
         c.execute("INSERT INTO cash(cuid,amount,d,ts,uid,note) VALUES(?,?,?,?,?,?)",
@@ -263,6 +294,7 @@ async def user(req: Request):
             if "active" in b: c.execute("UPDATE users SET active=? WHERE id=? AND admin=0", (int(b["active"]), b["id"]))
             if b.get("role") in ("isci", "nezaretci"): c.execute("UPDATE users SET role=? WHERE id=? AND admin=0", (b["role"], b["id"]))
             if b.get("pin"):
+                if not re.fullmatch(r"[0-9]{4}", str(b["pin"])): raise HTTPException(400, "4 rəqəmli PIN")
                 s = secrets.token_hex(8); c.execute("UPDATE users SET pin=?, salt=? WHERE id=?", (h(str(b["pin"]), s), s, b["id"]))
                 c.execute("DELETE FROM sessions WHERE uid=?", (b["id"],))
         else:
@@ -480,6 +512,7 @@ def report(req: Request, kind: str = "gun", v: str = "", fmt: str = "pdf"):
     u = user_of(req)
     if kind not in ("gun", "ay", "il"): raise HTTPException(400, "kind")
     v = v or today()[: {"gun": 10, "ay": 7, "il": 4}[kind]]
+    if not re.fullmatch(r"[0-9]{4}(-[0-9]{2}){0,2}", v): raise HTTPException(400, "tarix")
     R = report_data(u, kind, v)
     from fastapi.responses import Response
     base = f"Qardaslar_{ {'gun':'gunluk','ay':'ayliq','il':'illik'}[kind] }_{v}"
@@ -524,14 +557,15 @@ def stt_local(pcm, names):
 
 @app.post("/api/voice")
 async def voice(req: Request, audio: UploadFile = File(...)):
-    user_of(req); raw = await audio.read()
+    user_of(req); raw = await audio.read(8_000_001)
+    if len(raw) > 8_000_000: raise HTTPException(413, "səs yazısı çox uzundur")
     try:
         import imageio_ffmpeg; ff = imageio_ffmpeg.get_ffmpeg_exe()
     except Exception: ff = "ffmpeg"
     src = os.path.join(tempfile.gettempdir(), "qm_" + secrets.token_hex(4) + ".webm")
     with open(src, "wb") as f: f.write(raw)
     try:
-        wav = subprocess.run([ff, "-loglevel", "error", "-i", src, "-ac", "1", "-ar", "16000", "-f", "wav", "-"], capture_output=True, check=True).stdout
+        wav = subprocess.run([ff, "-loglevel", "error", "-protocol_whitelist", "file,pipe", "-t", "120", "-i", src, "-ac", "1", "-ar", "16000", "-f", "wav", "-"], capture_output=True, check=True, timeout=60).stdout
     finally: os.remove(src)
     if os.environ.get("GEMINI_API_KEY") and os.environ.get("QM_STT", "gemini") == "gemini":
         try: return {"text": stt_gemini(wav), "via": "gemini"}
